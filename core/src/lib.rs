@@ -58,15 +58,34 @@ struct Feature {
     properties: Props,
 }
 
-/// Kun Polygon og MultiPolygon er luftrum; alt andet ignoreres.
+/// Kun Polygon og MultiPolygon er luftrum; alt andet ignoreres (og tælles).
 fn polygons_of(g: Option<serde_json::Value>) -> Option<Vec<Polygon>> {
     let g = g?;
     let coords = g.get("coordinates")?.clone();
-    match g.get("type")?.as_str()? {
+    let polys = match g.get("type")?.as_str()? {
         "Polygon" => serde_json::from_value::<Polygon>(coords).ok().map(|p| vec![p]),
         "MultiPolygon" => serde_json::from_value::<Vec<Polygon>>(coords).ok(),
         _ => None,
+    }?;
+    // Luk ringe og fjern ubrugelige. En polygon uden gyldig yderkant tæller som fejl.
+    let mut out = Vec::new();
+    for poly in polys {
+        let mut rings = poly.into_iter().map(|mut r| {
+            if r.len() >= 3 && r.first() != r.last() {
+                let f = r[0];
+                r.push(f);
+            }
+            r
+        });
+        let outer = rings.next()?;
+        if outer.len() < 4 {
+            return None;
+        }
+        let mut p = vec![outer];
+        p.extend(rings.filter(|r| r.len() >= 4));
+        out.push(p);
     }
+    if out.is_empty() { None } else { Some(out) }
 }
 #[derive(Deserialize)]
 struct Props {
@@ -95,6 +114,17 @@ fn bbox_of(polys: &[Polygon]) -> [f64; 4] {
         b[3] = b[3].max(p[1]);
     }
     b
+}
+
+impl Airspace {
+    /// Konservative grænser i ft AMSL uden kendt terræn og QNH – det, kortfilteret mindst skal dække.
+    pub fn conservative_bounds_ft(&self) -> (f64, f64) {
+        let ctx = VertCtx::default();
+        (
+            self.lower.conservative_ft(&ctx, vertical::Side::Lower),
+            self.upper.conservative_ft(&ctx, vertical::Side::Upper),
+        )
+    }
 }
 
 impl Core {
@@ -216,6 +246,16 @@ mod wasm {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_ring_is_closed_on_load() {
+        let fc = r#"{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[5.0,51.0],[5.2,51.0],[5.2,51.2],[5.0,51.2]]]},
+          "properties":{"name":"OPEN","lo":{"value":0,"unit":"ft","ref":"GND"},"hi":{"value":2500,"unit":"ft","ref":"MSL"}}}]}"#;
+        let (core, skipped) = Core::from_geojson(fc).unwrap();
+        assert_eq!(skipped, 0);
+        let r = &core.airspaces[0].polygons[0][0];
+        assert_eq!(r.first(), r.last());
+    }
 
     const FC: &str = r#"{"type":"FeatureCollection","features":[
       {"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[5.0,51.0],[5.2,51.0],[5.2,51.2],[5.0,51.2],[5.0,51.0]]]},

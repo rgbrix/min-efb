@@ -22,7 +22,7 @@ Plan: "EFB-udfordrer til SkyDemon — byggeplan", fanen "Personlig version" (Cla
 
 ## Sprints
 1. Kort: luftrum BE + DK, højdefilter, flyvepladser, VRP, GPS, offline ✅ (dec 2026)
-2. Kerne i Rust + 20 golden tests ✅ (kerne og testkørsel dec 2026; punkterne venter på Renes eAIP-tjek)
+2. Kerne i Rust + 28 golden tests ✅ (kerne og testkørsel dec 2026; QA-rettelser 6. dec; punkterne venter på Renes eAIP-tjek)
 3. Rute og navlog
 4. Profil og W&B
 5. Briefing (METAR/TAF, NOTAM-indsæt, AI-forklaring)

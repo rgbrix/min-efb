@@ -38,13 +38,16 @@
       <button data-goto="dk">Gå til Danmark</button>
     </div>
 
+    <div id="banner" role="alert" hidden></div>
+
     <div id="gps" hidden>
+      <p id="gpsAge" hidden></p>
       <div><b id="gsV">–</b><span>kt GS</span></div>
       <div><b id="trkV">–</b><span>° TRK</span></div>
       <div><b id="altV">–</b><span>ft GPS</span></div>
     </div>
 
-    <footer id="status"><span id="dataAge">Indlæser data …</span> · <span id="coreStatus">Kerne …</span></footer>
+    <footer id="status"><span id="dataAge">Indlæser data …</span> · <span id="coreStatus">Kerne …</span><br /><span id="issues"></span></footer>
 
     <dialog id="about">
       <h2>Min EFB</h2>

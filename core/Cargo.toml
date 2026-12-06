@@ -1,6 +1,6 @@
 [package]
 name = "aerocore"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Navigationskerne til min-efb: luftrum i 3D, grænser og afstande. Privat brug."
 license = "UNLICENSED"

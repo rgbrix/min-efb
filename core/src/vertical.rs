@@ -12,8 +12,9 @@ pub const FT_PER_M: f64 = 3.280_84;
 pub const MAX_TERRAIN_FT: f64 = 2400.0;
 /// Laveste terræn (Holland ligger under havet) – bruges til konservativ underkant.
 pub const MIN_TERRAIN_FT: f64 = -30.0;
-/// Trykhøjdeforskel ved QNH mellem ca. 970 og 1050 hPa.
-pub const FL_MARGIN_FT: f64 = 1100.0;
+/// Trykhøjdeforskel ved QNH mellem ca. 958 og 1068 hPa (dybe vinterlavtryk i DK/BE).
+/// Skal matche FL_MARGIN_FT i pipeline/fetch_openaip.py – CI tjekker det.
+pub const FL_MARGIN_FT: f64 = 1500.0;
 /// ft pr. hPa nær havoverfladen.
 pub const FT_PER_HPA: f64 = 27.3;
 pub const STD_HPA: f64 = 1013.25;
@@ -36,6 +37,9 @@ pub enum Ref {
     Msl,
     #[serde(rename = "STD")]
     Std,
+    /// Ukendt reference fra kilden. Behandles konservativt som GND (AGL).
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -82,7 +86,7 @@ impl Limit {
         let v = self.value_ft();
         match (self.unit, self.reference) {
             (Unit::Fl, _) | (_, Ref::Std) => v + (ctx.qnh_hpa.unwrap_or(STD_HPA) - STD_HPA) * FT_PER_HPA,
-            (_, Ref::Gnd) => v + ctx.terrain_ft.unwrap_or(0.0),
+            (_, Ref::Gnd) | (_, Ref::Unknown) => v + ctx.terrain_ft.unwrap_or(0.0),
             (_, Ref::Msl) => v,
         }
     }
@@ -98,7 +102,7 @@ impl Limit {
                     Side::Upper => v + FL_MARGIN_FT,
                 },
             },
-            (_, Ref::Gnd) => match ctx.terrain_ft {
+            (_, Ref::Gnd) | (_, Ref::Unknown) => match ctx.terrain_ft {
                 Some(t) => v + t,
                 None => match side {
                     Side::Lower => v + MIN_TERRAIN_FT,
@@ -111,21 +115,24 @@ impl Limit {
 
     /// Den publicerede tekst, fx "GND", "2500 ft AMSL", "FL055".
     pub fn text(&self) -> String {
+        let u = if self.unit == Unit::M { "m" } else { "ft" };
         match (self.unit, self.reference) {
-            (Unit::Fl, _) | (_, Ref::Std) => format!("FL{:03}", self.value.round() as i64),
+            (Unit::Fl, _) => format!("FL{:03}", self.value.round() as i64),
+            (_, Ref::Std) => format!("{} {u} STD", self.value.round() as i64),
             (_, Ref::Gnd) if self.value == 0.0 => "GND".to_string(),
-            (u, r) => format!(
-                "{} {} {}",
-                self.value.round() as i64,
-                if u == Unit::M { "m" } else { "ft" },
-                if r == Ref::Gnd { "AGL" } else { "AMSL" }
-            ),
+            (_, Ref::Gnd) => format!("{} {u} AGL", self.value.round() as i64),
+            (_, Ref::Unknown) => format!("{} {u} (ukendt reference)", self.value.round() as i64),
+            (_, Ref::Msl) => format!("{} {u} AMSL", self.value.round() as i64),
         }
     }
 }
 
 /// Lodret status for en højde (ft AMSL) mellem to grænser.
 pub fn vertical_status(alt_ft: f64, lower: &Limit, upper: &Limit, ctx: &VertCtx) -> VStatus {
+    // Ukendt højde (fx manglende GPS-højde) må aldrig give "udenfor".
+    if !alt_ft.is_finite() {
+        return VStatus::Possible;
+    }
     let (lo_n, hi_n) = (lower.nominal_ft(ctx), upper.nominal_ft(ctx));
     if alt_ft >= lo_n && alt_ft <= hi_n {
         return VStatus::Inside;
@@ -153,6 +160,35 @@ mod tests {
         assert_eq!(l(2500.0, Unit::Ft, Ref::Msl).text(), "2500 ft AMSL");
         assert_eq!(l(1500.0, Unit::Ft, Ref::Gnd).text(), "1500 ft AGL");
         assert_eq!(l(55.0, Unit::Fl, Ref::Std).text(), "FL055");
+        assert_eq!(l(5500.0, Unit::Ft, Ref::Std).text(), "5500 ft STD");
+    }
+
+    #[test]
+    fn deep_low_does_not_hide_fl_base() {
+        // QA-fund: base FL045 ved QNH 958 hPa ligger reelt ~2.990 ft. Uden kendt QNH må 3.192 ft ikke give Outside.
+        let (lo, hi) = (l(45.0, Unit::Fl, Ref::Std), l(95.0, Unit::Fl, Ref::Std));
+        assert_ne!(vertical_status(3192.0, &lo, &hi, &VertCtx::default()), VStatus::Outside);
+        let real = VertCtx { qnh_hpa: Some(958.0), terrain_ft: None };
+        assert_eq!(vertical_status(3192.0, &lo, &hi, &real), VStatus::Inside);
+    }
+
+    #[test]
+    fn ft_std_is_pressure_altitude_not_flight_level() {
+        let lo = l(5500.0, Unit::Ft, Ref::Std);
+        assert!((lo.nominal_ft(&VertCtx::default()) - 5500.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn nan_altitude_is_never_outside() {
+        let (lo, hi) = (l(0.0, Unit::Ft, Ref::Gnd), l(2500.0, Unit::Ft, Ref::Msl));
+        assert_eq!(vertical_status(f64::NAN, &lo, &hi, &VertCtx::default()), VStatus::Possible);
+    }
+
+    #[test]
+    fn unknown_reference_parses_and_is_conservative() {
+        let lim: Limit = serde_json::from_str(r#"{"value":1000,"unit":"ft","ref":"XYZ"}"#).unwrap();
+        assert_eq!(lim.reference, Ref::Unknown);
+        assert!(lim.conservative_ft(&VertCtx::default(), Side::Upper) >= 1000.0 + MAX_TERRAIN_FT);
     }
 
     #[test]

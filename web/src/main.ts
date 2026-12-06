@@ -15,6 +15,7 @@ const DATA = `${BASE}data/`;
 const BASEMAP_URL = new URL(`${DATA}basemap.pmtiles`, location.href).href;
 const VIEW_KEY = "efb-view";
 const MAX_AGE_DAYS = 28;
+const GPS_STALE_MS = 10_000;
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -39,8 +40,9 @@ function baseStyle(vector: boolean): StyleSpecification {
   if (vector) {
     return {
       version: 8,
-      glyphs: "https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf",
-      sprite: "https://protomaps.github.io/basemaps-assets/sprites/v4/light",
+      // Skrifttyper og ikoner ligger i appen selv (hentes i CI), så kortet virker offline.
+      glyphs: new URL(`${BASE}fonts/{fontstack}/{range}.pbf`, location.href).href.replace(/%7B/g, "{").replace(/%7D/g, "}"),
+      sprite: new URL(`${BASE}sprites/v4/light`, location.href).href,
       sources: {
         protomaps: {
           type: "vector",
@@ -54,7 +56,7 @@ function baseStyle(vector: boolean): StyleSpecification {
   // Reserve: OSM-rasterfliser online (bruges kun, hvis grundkortpakken mangler)
   return {
     version: 8,
-    glyphs: "https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf",
+    glyphs: new URL(`${BASE}fonts/{fontstack}/{range}.pbf`, location.href).href.replace(/%7B/g, "{").replace(/%7D/g, "}"),
     sources: {
       osm: {
         type: "raster",
@@ -169,7 +171,8 @@ function hitLine(h: Hit): string {
 }
 
 function popupFor(map: maplibregl.Map, core: CoreHandle | null, e: maplibregl.MapMouseEvent) {
-  const box: [maplibregl.PointLike, maplibregl.PointLike] = [[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]];
+  const R = 16; // finger, ikke musemarkør
+  const box: [maplibregl.PointLike, maplibregl.PointLike] = [[e.point.x - R, e.point.y - R], [e.point.x + R, e.point.y + R]];
   const apt = map.queryRenderedFeatures(box, { layers: ["airport"] })[0];
   let html = "";
   if (apt) {
@@ -196,13 +199,30 @@ function popupFor(map: maplibregl.Map, core: CoreHandle | null, e: maplibregl.Ma
 }
 
 interface Golden { version: string; total: number; verified: number; ok: number; failed: number;
-  rows: { id: string; description: string; alt_ft: number; name_contains: string; kind?: string; core_answer: string; expected: string | null; result: string }[] }
+  rows: { id: string; description: string; alt_ft: number; airspace: string; kind?: string; proposed?: string | null; core_answer: string; expected: string | null; result: string }[] }
+
+// Samlet status: alle problemer samles her, og farven beregnes ud fra dem alle.
+// Intet kan "rydde" en rød status, så længe problemet findes.
+type Level = "bad" | "warn";
+const issues = new Map<string, { level: Level; text: string }>();
+function setIssue(key: string, level: Level | null, text = "") {
+  if (level) issues.set(key, { level, text });
+  else issues.delete(key);
+  const all = [...issues.values()];
+  const bad = all.filter((i) => i.level === "bad");
+  $("status").classList.toggle("bad", bad.length > 0);
+  $("status").classList.toggle("warn", bad.length === 0 && all.length > 0);
+  const banner = $("banner");
+  banner.hidden = bad.length === 0;
+  banner.textContent = bad.length ? `BRUG IKKE APPEN: ${bad.map((i) => i.text).join(" · ")}` : "";
+  $("issues").textContent = all.length ? all.map((i) => `${i.level === "bad" ? "FEJL" : "Bemærk"}: ${i.text}`).join(" · ") : "";
+}
 
 async function showGolden(core: CoreHandle | null) {
   const el = $("coreStatus");
   if (!core) {
     el.textContent = "Kerne: FEJL";
-    $("status").classList.add("bad");
+    setIssue("core", "bad", "kernen er ikke indlæst – luftrum kan ikke vurderes");
     return;
   }
   try {
@@ -210,31 +230,37 @@ async function showGolden(core: CoreHandle | null) {
     el.textContent = g.failed > 0
       ? `Kerne v${core.version}: ${g.failed} golden tests FEJLER`
       : `Kerne v${core.version}: ${g.verified}/${g.total} punkter bekræftet mod eAIP`;
-    if (g.failed > 0) $("status").classList.add("bad");
-    else if (g.verified < g.total) $("status").classList.add("warn");
+    if (g.failed > 0) setIssue("golden", "bad", `${g.failed} golden tests fejler`);
+    else if (g.verified < g.total) setIssue("golden", "warn", `${g.total - g.verified} golden-punkter ikke bekræftet mod eAIP`);
     $("goldenTable").innerHTML = `<tr><th>ID</th><th>Punkt</th><th>Kernen</th><th>eAIP</th><th></th></tr>` +
-      g.rows.map((r) => `<tr><td>${esc(r.id)}</td><td>${esc(r.description)}<br><small>${esc(r.name_contains)} ${esc(r.kind ?? "")} · ${esc(r.alt_ft)} ft</small></td><td>${esc(r.core_answer)}</td><td>${esc(r.expected ?? "–")}</td><td>${esc(r.result)}</td></tr>`).join("");
+      g.rows.map((r) => `<tr><td>${esc(r.id)}</td><td>${esc(r.description)}<br><small>${esc(r.airspace)} ${esc(r.kind ?? "")} · ${esc(r.alt_ft)} ft</small></td><td>${esc(r.core_answer)}</td><td>${esc(r.expected ?? `– (forslag: ${r.proposed ?? "?"})`)}</td><td>${esc(r.result)}</td></tr>`).join("");
   } catch {
     el.textContent = `Kerne v${core.version}: ingen golden-rapport`;
-    $("status").classList.add("warn");
+    setIssue("golden", "warn", "ingen golden-rapport");
   }
 }
 
-async function showDataAge() {
+async function showDataAge(core: CoreHandle | null, featureCount: number) {
   const el = $("dataAge");
   try {
     const meta = await (await fetch(`${DATA}meta.json`, { cache: "no-cache" })).json();
     const t = new Date(meta.fetchedAt);
+    if (Number.isNaN(t.getTime())) throw new Error("fetchedAt");
     const days = Math.floor((Date.now() - t.getTime()) / 86400000);
-    const old = days > MAX_AGE_DAYS;
     el.textContent = `openAIP-data hentet ${t.toLocaleDateString("da-DK")} (${days} d) · ${meta.counts.airspaces} luftrum · ${meta.countries.join(" + ")} · supplement, ikke primær navigation`;
-    $("status").classList.toggle("bad", old);
-    if (old) el.textContent = `FORÆLDEDE DATA: ${days} dage gamle – brug ikke appen i luften. ` + el.textContent;
-    $("metaInfo").textContent = `Datapakke: ${meta.fetchedAt} · kilder ${JSON.stringify(meta.sources)}`;
+    if (days > MAX_AGE_DAYS) setIssue("age", "bad", `data er ${days} dage gamle`);
+    if (featureCount !== meta.counts.airspaces) setIssue("count", "bad", `kortet har ${featureCount} luftrum, datapakken siger ${meta.counts.airspaces}`);
+    if (core && core.count + core.skipped !== featureCount) setIssue("corecount", "bad", `kernen kender ${core.count + core.skipped} af ${featureCount} luftrum`);
+    if (core && core.skipped > 0) setIssue("skipped", "bad", `kernen sprang ${core.skipped} luftrum over`);
+    const dropped = Object.values(meta.dropped ?? {}).reduce((n: number, d) => n + ((d as { noGeometry: number }).noGeometry ?? 0) + ((d as { badGeometry: number }).badGeometry ?? 0), 0);
+    if (dropped > 0) setIssue("dropped", "warn", `${dropped} luftrum udeladt pga. fejl i kilden (se Om)`);
+    if (meta.limitFlags > 0) setIssue("limits", "warn", `${meta.limitFlags} luftrum med manglende/ukendte grænser – vist som hele søjlen`);
+    $("metaInfo").textContent = `Datapakke: ${meta.fetchedAt} · pr. land ${JSON.stringify(meta.countsByCountry ?? {})} · udeladt ${JSON.stringify(meta.dropped ?? {})} · kilder ${JSON.stringify(meta.sources)}`;
   } catch {
-    $("status").classList.add("bad");
-    el.textContent = "Ingen luftfartsdata fundet – brug ikke appen.";
+    el.textContent = "Ingen gyldige luftfartsdata";
+    setIssue("meta", "bad", "ingen gyldig datapakke (meta.json)");
   }
+  if (featureCount === 0) setIssue("data", "bad", "ingen luftrumsdata");
 }
 
 function initGps(map: maplibregl.Map) {
@@ -243,7 +269,15 @@ function initGps(map: maplibregl.Map) {
     trackUserLocation: true,
   });
   map.addControl(geo, "bottom-right");
+  let lastFix = 0;
+  setInterval(() => {
+    const stale = !$("gps").hidden && Date.now() - lastFix > GPS_STALE_MS;
+    $("gps").classList.toggle("stale", stale);
+    $("gpsAge").hidden = !stale;
+    if (stale) $("gpsAge").textContent = `GPS ${Math.round((Date.now() - lastFix) / 1000)} s gammel`;
+  }, 1000);
   geo.on("geolocate", (pos: maplibregl.GeolocatePositionEvent) => {
+    lastFix = pos.timestamp || Date.now();
     $("gps").hidden = false;
     const c = pos.coords;
     $("gsV").textContent = c.speed != null ? String(Math.round(c.speed * 1.943844)) : "–";
@@ -251,6 +285,7 @@ function initGps(map: maplibregl.Map) {
     $("altV").textContent = c.altitude != null ? String(Math.round(c.altitude * 3.28084)) : "–";
   });
   geo.on("trackuserlocationend", () => { $("gps").hidden = true; });
+  geo.on("error", () => { $("gps").hidden = false; lastFix = 0; });
 }
 
 let wakeLock: WakeLockSentinel | null = null;
@@ -319,6 +354,7 @@ async function start() {
   } catch (err) {
     console.error("aerocore", err);
   }
+  if (!asText) setIssue("data", "bad", "luftrumsdata kunne ikke hentes");
   const view = savedView();
   const map = new maplibregl.Map({
     container: "map",
@@ -348,7 +384,14 @@ async function start() {
   $("btnAbout").addEventListener("click", () => ($("about") as HTMLDialogElement).showModal());
   $("btnWake").addEventListener("click", toggleWake);
   $("btnOffline").addEventListener("click", downloadBasemap);
-  if (localStorage.getItem("efb-offline")) $("btnOffline").textContent = "Offline ✓";
+  // Vis kun "Offline ✓", hvis grundkortet faktisk ligger i cachen (iOS kan have ryddet den).
+  caches.open("basemap").then((c) => c.match(BASEMAP_URL)).then((r) => {
+    $("btnOffline").textContent = r ? "Offline ✓" : "Offline-kort";
+    if (!r && localStorage.getItem("efb-offline")) {
+      localStorage.removeItem("efb-offline");
+      setIssue("offline", "warn", "offline-grundkortet er slettet af enheden – hent det igen");
+    }
+  }).catch(() => { /* ingen Cache API */ });
 
   document.querySelectorAll<HTMLInputElement>("#layers input[data-layer]").forEach((cb) => {
     cb.addEventListener("change", () => {
@@ -362,7 +405,7 @@ async function start() {
     });
   });
 
-  showDataAge();
+  showDataAge(core, airspaces.features.length);
   showGolden(core);
 }
 

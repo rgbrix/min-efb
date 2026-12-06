@@ -22,8 +22,12 @@ struct Case {
     lon: f64,
     lat: f64,
     alt_ft: f64,
-    name_contains: String,
+    /// Præcist luftrumsnavn (som i data, store/små bogstaver ligegyldigt).
+    airspace: String,
     kind: Option<String>,
+    /// Det geometrien peger på – kun til Renes tjek, aldrig facit.
+    #[serde(default)]
+    proposed: Option<String>,
     expected: Option<String>,
     eaip_ref: Option<String>,
     verified_by: Option<String>,
@@ -39,12 +43,11 @@ struct Row {
 }
 
 fn answer(core: &Core, c: &Case) -> (String, Vec<String>) {
-    let needle = c.name_contains.to_uppercase();
     let hits = core.query(c.lon, c.lat, c.alt_ft, &VertCtx::default(), 30.0);
     let rel: Vec<_> = hits
         .iter()
-        .filter(|h| h.name.to_uppercase().contains(&needle))
-        .filter(|h| c.kind.as_ref().map_or(true, |k| h.kind.eq_ignore_ascii_case(k)))
+        .filter(|h| h.name.eq_ignore_ascii_case(c.airspace.trim()))
+        .filter(|h| c.kind.as_ref().is_none_or(|k| h.kind.eq_ignore_ascii_case(k)))
         .collect();
     let matched = rel
         .iter()
@@ -53,7 +56,7 @@ fn answer(core: &Core, c: &Case) -> (String, Vec<String>) {
             if h.horizontal { "vandret inde" } else { "vandret ude" }, h.distance_nm))
         .collect();
     let ans = if rel.is_empty() {
-        "intet luftrum med det navn inden for 30 NM"
+        "IKKE FUNDET"
     } else if rel.iter().any(|h| h.horizontal && h.vertical == VStatus::Inside) {
         "inside"
     } else if rel.iter().any(|h| h.inside) {
@@ -73,6 +76,7 @@ fn golden() {
     };
     let text = std::fs::read_to_string(&path).expect("kan ikke læse data");
     let (core, skipped) = Core::from_geojson(&text).expect("kan ikke parse data");
+    assert_eq!(skipped, 0, "kernen sprang {skipped} luftrum over – data har mangler");
     let min: usize = std::env::var("AEROCORE_MIN_AIRSPACES").ok().and_then(|v| v.parse().ok()).unwrap_or(30);
     assert!(core.airspaces.len() >= min, "for få luftrum i data: {}", core.airspaces.len());
 
@@ -81,7 +85,16 @@ fn golden() {
     for c in &cases.cases {
         let (ans, matched) = answer(&core, c);
         let result = match (c.expected.as_deref(), ans.as_str()) {
-            (None, _) => "ubekræftet".to_string(),
+            // Et luftrum, der forsvinder fra data, er altid en fejl – også før Rene har bekræftet punktet.
+            (_, "IKKE FUNDET") => {
+                failures.push(format!("{}: luftrummet '{}' findes ikke inden for 30 NM", c.id, c.airspace));
+                "FEJL".to_string()
+            }
+            (None, a) => match c.proposed.as_deref() {
+                Some(p) if p == a || (p == "inside" && a == "possible") => "ubekræftet".to_string(),
+                Some(_) => "ubekræftet – kernen afviger fra forslaget".to_string(),
+                None => "ubekræftet".to_string(),
+            },
             (Some("inside"), "inside" | "possible") => "ok".to_string(),
             (Some("outside"), "outside") => "ok".to_string(),
             (Some("outside"), "possible") => "ok (kernen er konservativ)".to_string(),
@@ -102,7 +115,7 @@ fn golden() {
     for r in &rows {
         md.push_str(&format!(
             "| {} | {} ({:.3}, {:.3}) | {} ft | {} {} | {}<br>{} | {} | {} |\n",
-            r.case.id, r.case.description, r.case.lat, r.case.lon, r.case.alt_ft, r.case.name_contains,
+            r.case.id, r.case.description, r.case.lat, r.case.lon, r.case.alt_ft, r.case.airspace,
             r.case.kind.clone().unwrap_or_default(), r.core_answer, r.matched.join("<br>"),
             r.case.expected.clone().unwrap_or_else(|| "–".into()), r.result
         ));
@@ -119,4 +132,27 @@ fn golden() {
         std::fs::write(p, serde_json::to_string(&summary).unwrap()).unwrap();
     }
     assert!(failures.is_empty(), "Golden tests fejlede:\n{}", failures.join("\n"));
+}
+
+
+/// Kortfilteret (pipeline loFt/hiFt) skal altid dække kernens konservative grænser,
+/// ellers kan kortet skjule et luftrum, kernen ville kalde "muligt inde".
+#[test]
+fn map_filter_covers_core_bounds() {
+    let Ok(path) = std::env::var("AEROCORE_DATA") else { return };
+    let text = std::fs::read_to_string(&path).unwrap();
+    let raw: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let (core, _) = Core::from_geojson(&text).unwrap();
+    let feats = raw["features"].as_array().unwrap();
+    let mut bad = Vec::new();
+    for a in &core.airspaces {
+        let f = feats.iter().find(|f| f["properties"]["id"].as_str() == Some(a.id.as_str())).expect("id mangler i data");
+        let lo_ft = f["properties"]["loFt"].as_f64().unwrap();
+        let hi_ft = f["properties"]["hiFt"].as_f64().unwrap();
+        let (lo_c, hi_c) = a.conservative_bounds_ft();
+        if lo_ft > lo_c + 1.0 || hi_ft < hi_c - 1.0 {
+            bad.push(format!("{}: kort {lo_ft}–{hi_ft} ft, kerne {lo_c:.0}–{hi_c:.0} ft", a.name));
+        }
+    }
+    assert!(bad.is_empty(), "Kortfilter og kerne er uenige ({}):\n{}", bad.len(), bad.join("\n"));
 }

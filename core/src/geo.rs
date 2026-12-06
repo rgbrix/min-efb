@@ -7,12 +7,18 @@ pub type Polygon = Vec<Ring>;
 
 pub const NM_PER_DEG_LAT: f64 = 60.0;
 
-/// Lige-ulige-reglen (ray casting). Et punkt præcis på kanten tæller som inde,
-/// fordi vi hellere vil advare for meget end for lidt.
-pub fn point_in_ring(lon: f64, lat: f64, ring: &[[f64; 2]]) -> bool {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rel {
+    Inside,
+    Edge,
+    Outside,
+}
+
+/// Lige-ulige-reglen (ray casting), med særskilt svar for punkter på kanten.
+pub fn ring_relation(lon: f64, lat: f64, ring: &[[f64; 2]]) -> Rel {
     let n = ring.len();
     if n < 3 {
-        return false;
+        return Rel::Outside;
     }
     let mut inside = false;
     let mut j = n - 1;
@@ -20,7 +26,7 @@ pub fn point_in_ring(lon: f64, lat: f64, ring: &[[f64; 2]]) -> bool {
         let [xi, yi] = ring[i];
         let [xj, yj] = ring[j];
         if on_segment(lon, lat, xi, yi, xj, yj) {
-            return true;
+            return Rel::Edge;
         }
         if (yi > lat) != (yj > lat) {
             let x_cross = xi + (lat - yi) * (xj - xi) / (yj - yi);
@@ -30,7 +36,12 @@ pub fn point_in_ring(lon: f64, lat: f64, ring: &[[f64; 2]]) -> bool {
         }
         j = i;
     }
-    inside
+    if inside { Rel::Inside } else { Rel::Outside }
+}
+
+/// Et punkt præcis på kanten tæller som inde, fordi vi hellere vil advare for meget end for lidt.
+pub fn point_in_ring(lon: f64, lat: f64, ring: &[[f64; 2]]) -> bool {
+    ring_relation(lon, lat, ring) != Rel::Outside
 }
 
 fn on_segment(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> bool {
@@ -45,7 +56,10 @@ fn on_segment(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> bool {
 pub fn point_in_polygon(lon: f64, lat: f64, poly: &Polygon) -> bool {
     match poly.split_first() {
         None => false,
-        Some((outer, holes)) => point_in_ring(lon, lat, outer) && !holes.iter().any(|h| point_in_ring(lon, lat, h)),
+        // På kanten af et hul er man også på kanten af luftrummet = inde.
+        Some((outer, holes)) => {
+            point_in_ring(lon, lat, outer) && !holes.iter().any(|h| ring_relation(lon, lat, h) == Rel::Inside)
+        }
     }
 }
 
@@ -60,6 +74,12 @@ pub fn distance_to_boundary_nm(lon: f64, lat: f64, poly: &Polygon) -> f64 {
         for w in ring.windows(2) {
             let (a, b) = (proj(&w[0]), proj(&w[1]));
             best = best.min(dist_origin_to_segment(a, b));
+        }
+        // Også den lukkende kant, hvis ringen ikke er lukket
+        if let (Some(f), Some(l)) = (ring.first(), ring.last()) {
+            if f != l {
+                best = best.min(dist_origin_to_segment(proj(l), proj(f)));
+            }
         }
     }
     best
@@ -95,6 +115,20 @@ mod tests {
         p.push(vec![[5.4, 51.4], [5.6, 51.4], [5.6, 51.6], [5.4, 51.6], [5.4, 51.4]]);
         assert!(!point_in_polygon(5.5, 51.5, &p));
         assert!(point_in_polygon(5.2, 51.2, &p));
+    }
+
+    #[test]
+    fn hole_edge_counts_as_inside() {
+        let mut p = square();
+        p.push(vec![[5.4, 51.4], [5.6, 51.4], [5.6, 51.6], [5.4, 51.6], [5.4, 51.4]]);
+        assert!(point_in_polygon(5.4, 51.5, &p));
+    }
+
+    #[test]
+    fn open_ring_distance_uses_closing_edge() {
+        let p: Polygon = vec![vec![[5.0, 51.0], [6.0, 51.0], [6.0, 52.0], [5.0, 52.0]]];
+        let d = distance_to_boundary_nm(5.0 - 0.01, 51.5, &p);
+        assert!(d < 0.7, "{d}");
     }
 
     #[test]
