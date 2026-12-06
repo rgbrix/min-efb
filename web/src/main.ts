@@ -1,10 +1,12 @@
 import * as maplibregl from "maplibre-gl";
-import type { StyleSpecification, LayerSpecification, MapGeoJSONFeature } from "maplibre-gl";
+import type { StyleSpecification, LayerSpecification } from "maplibre-gl";
+import type { FeatureCollection } from "geojson";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Protocol } from "pmtiles";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { layers as pmLayers, namedFlavor } from "@protomaps/basemaps";
-import { KIND_COLOR, DASHED, altitudeFilter, airspaceLine, esc, type AirspaceProps } from "./airspace";
+import { KIND_COLOR, DASHED, altitudeFilter, flagsText, esc } from "./airspace";
+import { loadCore, type CoreHandle, type Hit } from "./core";
 import { initGate } from "./gate";
 import "./style.css";
 
@@ -76,8 +78,8 @@ function savedView(): { center: [number, number]; zoom: number } {
 
 const LABEL_FONT = ["Noto Sans Medium"];
 
-function addAeroLayers(map: maplibregl.Map) {
-  map.addSource("airspaces", { type: "geojson", data: `${DATA}airspaces.geojson` });
+function addAeroLayers(map: maplibregl.Map, airspaces: FeatureCollection) {
+  map.addSource("airspaces", { type: "geojson", data: airspaces });
   map.addSource("airports", { type: "geojson", data: `${DATA}airports.geojson` });
   map.addSource("rpp", { type: "geojson", data: `${DATA}reporting_points.geojson` });
 
@@ -153,7 +155,20 @@ function applyAltitude(map: maplibregl.Map) {
   }
 }
 
-function popupFor(map: maplibregl.Map, e: maplibregl.MapMouseEvent) {
+const BADGE: Record<string, [string, string]> = {
+  Inside: ["INDE", "in"],
+  Possible: ["MULIG", "maybe"],
+  Outside: ["UDENFOR", "out"],
+};
+
+function hitLine(h: Hit): string {
+  const [label, cls] = h.horizontal ? BADGE[h.vertical] : ["VED SIDEN AF", "out"];
+  const fl = flagsText(h.flags);
+  const klass = h.cls ? ` · klasse ${esc(h.cls)}` : "";
+  return `<div class="as"><span class="badge ${cls}">${label}</span> <b>${esc(h.name)}</b><br><span>${esc(h.kind)}${klass}</span><br><span class="lim">${esc(h.lower)} – ${esc(h.upper)}</span>${fl ? `<br><span class="flag">${esc(fl)}</span>` : ""}</div>`;
+}
+
+function popupFor(map: maplibregl.Map, core: CoreHandle | null, e: maplibregl.MapMouseEvent) {
   const box: [maplibregl.PointLike, maplibregl.PointLike] = [[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]];
   const apt = map.queryRenderedFeatures(box, { layers: ["airport"] })[0];
   let html = "";
@@ -165,20 +180,44 @@ function popupFor(map: maplibregl.Map, e: maplibregl.MapMouseEvent) {
     if (freqs.length) html += `<ul>${freqs.map((f) => `<li>${esc(f.name)} <b>${esc(f.value)}</b></li>`).join("")}</ul>`;
     html += "</div>";
   }
-  const hits = map.queryRenderedFeatures(e.point, { layers: ["airspace-fill"] }) as MapGeoJSONFeature[];
-  const seen = new Set<string>();
-  const uniq = hits.filter((f) => {
-    const k = String(f.properties?.id ?? f.properties?.name);
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
-  uniq.sort((a, b) => Number(a.properties?.loFt) - Number(b.properties?.loFt));
-  if (uniq.length) {
-    html += `<div class="hd">Luftrum her (ved valgt højde)</div>` + uniq.map((f) => airspaceLine(f.properties as unknown as AirspaceProps)).join("");
+  const alt = Number(($("alt") as HTMLInputElement).value);
+  if (core) {
+    const hits = core.query(e.lngLat.lng, e.lngLat.lat, alt).filter((h) => h.horizontal);
+    if (hits.length) {
+      html += `<div class="hd">Luftrum her ved ${alt} ft AMSL (kernen v${esc(core.version)})</div>` + hits.map(hitLine).join("");
+    } else if (!apt) {
+      html += `<div class="hd">Intet luftrum i data her</div>`;
+    }
+  } else {
+    html += `<div class="hd bad">Kernen er ikke indlæst – luftrum kan ikke vurderes</div>`;
   }
   if (!html) return;
-  new maplibregl.Popup({ maxWidth: "320px" }).setLngLat(e.lngLat).setHTML(html).addTo(map);
+  new maplibregl.Popup({ maxWidth: "340px" }).setLngLat(e.lngLat).setHTML(html).addTo(map);
+}
+
+interface Golden { version: string; total: number; verified: number; ok: number; failed: number;
+  rows: { id: string; description: string; alt_ft: number; name_contains: string; kind?: string; core_answer: string; expected: string | null; result: string }[] }
+
+async function showGolden(core: CoreHandle | null) {
+  const el = $("coreStatus");
+  if (!core) {
+    el.textContent = "Kerne: FEJL";
+    $("status").classList.add("bad");
+    return;
+  }
+  try {
+    const g: Golden = await (await fetch(`${DATA}golden.json`, { cache: "no-cache" })).json();
+    el.textContent = g.failed > 0
+      ? `Kerne v${core.version}: ${g.failed} golden tests FEJLER`
+      : `Kerne v${core.version}: ${g.verified}/${g.total} punkter bekræftet mod eAIP`;
+    if (g.failed > 0) $("status").classList.add("bad");
+    else if (g.verified < g.total) $("status").classList.add("warn");
+    $("goldenTable").innerHTML = `<tr><th>ID</th><th>Punkt</th><th>Kernen</th><th>eAIP</th><th></th></tr>` +
+      g.rows.map((r) => `<tr><td>${esc(r.id)}</td><td>${esc(r.description)}<br><small>${esc(r.name_contains)} ${esc(r.kind ?? "")} · ${esc(r.alt_ft)} ft</small></td><td>${esc(r.core_answer)}</td><td>${esc(r.expected ?? "–")}</td><td>${esc(r.result)}</td></tr>`).join("");
+  } catch {
+    el.textContent = `Kerne v${core.version}: ingen golden-rapport`;
+    $("status").classList.add("warn");
+  }
 }
 
 async function showDataAge() {
@@ -269,7 +308,17 @@ async function downloadBasemap() {
 }
 
 async function start() {
-  const vector = await hasBasemap();
+  const [vector, asText] = await Promise.all([
+    hasBasemap(),
+    fetch(`${DATA}airspaces.geojson`).then((r) => (r.ok ? r.text() : Promise.reject(r.status))).catch(() => ""),
+  ]);
+  const airspaces: FeatureCollection = asText ? JSON.parse(asText) : { type: "FeatureCollection", features: [] };
+  let core: CoreHandle | null = null;
+  try {
+    core = asText ? await loadCore(asText) : null;
+  } catch (err) {
+    console.error("aerocore", err);
+  }
   const view = savedView();
   const map = new maplibregl.Map({
     container: "map",
@@ -284,14 +333,14 @@ async function start() {
   initGps(map);
 
   map.on("load", () => {
-    addAeroLayers(map);
+    addAeroLayers(map, airspaces);
     applyAltitude(map);
   });
   map.on("moveend", () => {
     const c = map.getCenter();
     localStorage.setItem(VIEW_KEY, JSON.stringify({ center: [c.lng, c.lat], zoom: map.getZoom() }));
   });
-  map.on("click", (e) => popupFor(map, e));
+  map.on("click", (e) => popupFor(map, core, e));
 
   $("alt").addEventListener("input", () => applyAltitude(map));
   $("allAlt").addEventListener("change", () => applyAltitude(map));
@@ -314,6 +363,7 @@ async function start() {
   });
 
   showDataAge();
+  showGolden(core);
 }
 
 initGate().then(start);

@@ -7,7 +7,7 @@ Plan: "EFB-udfordrer til SkyDemon — byggeplan", fanen "Personlig version" (Cla
 ## Struktur
 - `pipeline/` Python (kun standardbiblioteket): henter openAIP for BE + DK, normaliserer, validerer, skriver `web/public/data/*.geojson` + `meta.json`. Kører i GitHub Actions med secret `OPENAIP_API_KEY`.
 - `web/` Vite + TypeScript + MapLibre GL JS + PMTiles, PWA med offline-cache.
-- `core/` (kommer i sprint 2) Rust → WASM: al geometri, rute, navlog, profil og advarsler.
+- `core/` Rust → WASM (aerocore): luftrum i 3D, afstand til grænse. Senere rute, navlog, profil og advarsler. Bygges i CI med wasm-bindgen til `web/src/core-pkg/`.
 - `docs/` datakilder, beslutninger, testplan.
 - `.github/workflows/deploy.yml` henter data og grundkort, bygger og udgiver. Kører ved push, manuelt og hver mandag.
 
@@ -22,7 +22,7 @@ Plan: "EFB-udfordrer til SkyDemon — byggeplan", fanen "Personlig version" (Cla
 
 ## Sprints
 1. Kort: luftrum BE + DK, højdefilter, flyvepladser, VRP, GPS, offline ✅ (dec 2026)
-2. Kerne i Rust + 20 golden tests
+2. Kerne i Rust + 20 golden tests ✅ (kerne og testkørsel dec 2026; punkterne venter på Renes eAIP-tjek)
 3. Rute og navlog
 4. Profil og W&B
 5. Briefing (METAR/TAF, NOTAM-indsæt, AI-forklaring)

@@ -44,7 +44,7 @@
       <div><b id="altV">–</b><span>ft GPS</span></div>
     </div>
 
-    <footer id="status"><span id="dataAge">Indlæser data …</span></footer>
+    <footer id="status"><span id="dataAge">Indlæser data …</span> · <span id="coreStatus">Kerne …</span></footer>
 
     <dialog id="about">
       <h2>Min EFB</h2>
@@ -55,6 +55,9 @@
         <li>Luftrum, flyvepladser og meldepunkter: <a href="https://www.openaip.net" target="_blank" rel="noopener">openAIP</a> (CC BY-NC 4.0)</li>
         <li>Grundkort: © <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-bidragydere, <a href="https://protomaps.com" target="_blank" rel="noopener">Protomaps</a></li>
       </ul>
+      <h3>Golden tests (kernen mod eAIP)</h3>
+      <p>Punkterne tjekkes ved hvert byg. Kun punkter, du har bekræftet mod eAIP, kan stoppe en udgivelse. Rediger dem i <code>core/tests/golden/points.json</code>.</p>
+      <div class="gt"><table id="goldenTable"></table></div>
       <p id="metaInfo"></p>
       <form method="dialog"><button>Luk</button></form>
     </dialog>

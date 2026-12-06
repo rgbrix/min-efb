@@ -37,7 +37,13 @@ def test_norm_airspace_and_skip():
     p = a["properties"]
     assert p["kind"] == "CTR" and p["cls"] == "D" and p["lower"] == "GND" and p["upper"] == "2500 ft AMSL"
     assert p["flags"] == ["byNotam"] and p["source"] == "openAIP"
+    assert p["lo"] == {"value": 0.0, "unit": "ft", "ref": "GND"}
+    assert p["hi"] == {"value": 2500.0, "unit": "ft", "ref": "MSL"}
     assert f.norm_airspace(asp(t=10), "BE", "t") is None  # FIR vises ikke
+
+
+def test_flight_level_struct():
+    assert f.lim_struct({"value": 55, "unit": 6, "referenceDatum": 2}) == {"value": 55.0, "unit": "FL", "ref": "STD"}
 
 
 def test_ring_is_closed():

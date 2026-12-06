@@ -51,7 +51,15 @@ button:disabled { opacity: .6; }
   position: absolute; z-index: 5; left: 0; right: 0; bottom: 0;
   padding: 6px 12px calc(env(safe-area-inset-bottom) + 6px); font-size: 12px; background: var(--bar); color: var(--bar-ink);
 }
+#status.warn { background: #8a5a00; color: #fff; }
 #status.bad { background: var(--bad); color: #fff; font-weight: 600; }
+.badge { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .05em; padding: 1px 5px; border-radius: 4px; color: #fff; }
+.badge.in { background: #b42318; } .badge.maybe { background: #c27c0e; } .badge.out { background: #6b6b6b; }
+.hd.bad { color: #b42318; font-weight: 700; }
+.gt { max-height: 40vh; overflow: auto; border: 1px solid #dde3d9; border-radius: 8px; }
+.gt table { border-collapse: collapse; font-size: 12px; width: 100%; }
+.gt th, .gt td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #eef1ec; vertical-align: top; }
+.gt small { color: #6b6b6b; }
 
 .maplibregl-ctrl-bottom-right { bottom: 34px; }
 .maplibregl-ctrl-bottom-left { bottom: 34px; }

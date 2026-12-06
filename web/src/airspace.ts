@@ -25,18 +25,6 @@ export function altitudeFilter(altFt: number, all: boolean): ExpressionSpecifica
   return ["all", ["<=", ["get", "loFt"], altFt], [">=", ["get", "hiFt"], altFt]];
 }
 
-export interface AirspaceProps {
-  name: string;
-  kind: string;
-  cls: string;
-  lower: string;
-  upper: string;
-  loFt: number;
-  hiFt: number;
-  flags: string[] | string;
-  country: string;
-}
-
 const FLAG_TEXT: Record<string, string> = {
   byNotam: "aktiveres ved NOTAM",
   onDemand: "aktiv efter behov",
@@ -50,12 +38,6 @@ export function flagsText(flags: string[] | string | undefined): string {
   // MapLibre leverer arrays fra properties som JSON-streng
   const arr = Array.isArray(flags) ? flags : (() => { try { return JSON.parse(flags) as string[]; } catch { return []; } })();
   return arr.map((f) => FLAG_TEXT[f] ?? f).join(", ");
-}
-
-export function airspaceLine(p: AirspaceProps): string {
-  const cls = p.cls ? ` · klasse ${p.cls}` : "";
-  const fl = flagsText(p.flags);
-  return `<div class="as"><b>${esc(p.name)}</b><br><span>${esc(p.kind)}${cls}</span><br><span class="lim">${esc(p.lower)} – ${esc(p.upper)}</span>${fl ? `<br><span class="flag">${esc(fl)}</span>` : ""}</div>`;
 }
 
 export function esc(s: unknown): string {

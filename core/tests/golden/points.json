@@ -1,0 +1,25 @@
+{
+  "_om": "Golden tests. Hvert punkt: position, højde i ft AMSL, og hvilket luftrum der tjekkes. Rene udfylder 'expected' (inside/outside) og 'verified_by' + 'eaip_ref' ud fra eAIP. Kun udfyldte punkter kan få bygget til at fejle. Koordinater er forslag (ca. ARP) og må gerne flyttes. Ændres kun med Renes OK.",
+  "cases": [
+    {"id": "G01", "description": "Over Kleine Brogel, lavt", "lon": 5.470, "lat": 51.168, "alt_ft": 1500, "name_contains": "BROGEL", "kind": "CTR", "expected": null, "eaip_ref": null, "verified_by": null},
+    {"id": "G02", "description": "Over Kleine Brogel, over CTR-toppen?", "lon": 5.470, "lat": 51.168, "alt_ft": 3500, "name_contains": "BROGEL", "kind": "CTR", "expected": null, "eaip_ref": null, "verified_by": null},
+    {"id": "G03", "description": "Over EBZW – må ikke være i Kleine Brogel CTR?", "lon": 5.526, "lat": 51.015, "alt_ft": 1500, "name_contains": "BROGEL", "kind": "CTR", "expected": null, "eaip_ref": null, "verified_by": null},
+    {"id": "G04", "description": "Over Beauvechain, lavt", "lon": 4.768, "lat": 50.759, "alt_ft": 1500, "name_contains": "BEAUVECHAIN", "kind": "CTR", "expected": null, "eaip_ref": null, "verified_by": null},
+    {"id": "G05", "description": "Over Beauvechain, højt", "lon": 4.768, "lat": 50.759, "alt_ft": 3500, "name_contains": "BEAUVECHAIN", "kind": "CTR", "expected": null, "eaip_ref": null, "verified_by": null},
+    {"id": "G06", "description": "Over EBTN (Goetsenhoven) – i Beauvechain CTR?", "lon": 4.958, "lat": 50.782, "alt_ft": 1500, "name_contains": "BEAUVECHAIN", "kind": "CTR", "expected": null, "eaip_ref": null, "verified_by": null},
+    {"id": "G07", "description": "Over Liège, lavt", "lon": 5.443, "lat": 50.637, "alt_ft": 1500, "name_contains": "LIEGE", "kind": "CTR", "expected": null, "eaip_ref": null, "verified_by": null},
+    {"id": "G08", "description": "Over Liège, i TMA?", "lon": 5.443, "lat": 50.637, "alt_ft": 4500, "name_contains": "LIEGE", "kind": "TMA", "expected": null, "eaip_ref": null, "verified_by": null},
+    {"id": "G09", "description": "Over Brussels, lavt", "lon": 4.484, "lat": 50.901, "alt_ft": 1500, "name_contains": "BRUSSELS", "kind": "CTR", "expected": null, "eaip_ref": null, "verified_by": null},
+    {"id": "G10", "description": "Over EBTN i 3.000 ft – under Brussels TMA?", "lon": 4.958, "lat": 50.782, "alt_ft": 3000, "name_contains": "BRUSSELS", "kind": "TMA", "expected": null, "eaip_ref": null, "verified_by": null},
+    {"id": "G11", "description": "Over Antwerpen, lavt", "lon": 4.460, "lat": 51.189, "alt_ft": 1500, "name_contains": "ANTW", "kind": "CTR", "expected": null, "eaip_ref": null, "verified_by": null},
+    {"id": "G12", "description": "Over Billund, lavt", "lon": 9.152, "lat": 55.740, "alt_ft": 1500, "name_contains": "BILLUND", "kind": "CTR", "expected": null, "eaip_ref": null, "verified_by": null},
+    {"id": "G13", "description": "Over Billund, højt – i TMA?", "lon": 9.152, "lat": 55.740, "alt_ft": 5000, "name_contains": "BILLUND", "kind": "TMA", "expected": null, "eaip_ref": null, "verified_by": null},
+    {"id": "G14", "description": "Over Aarhus lufthavn, lavt", "lon": 10.619, "lat": 56.300, "alt_ft": 1500, "name_contains": "AARHUS", "kind": "CTR", "expected": null, "eaip_ref": null, "verified_by": null},
+    {"id": "G15", "description": "Over Aalborg, lavt", "lon": 9.849, "lat": 57.093, "alt_ft": 1500, "name_contains": "AALBORG", "kind": "CTR", "expected": null, "eaip_ref": null, "verified_by": null},
+    {"id": "G16", "description": "Over Hobro – uden for Aalborg CTR?", "lon": 9.790, "lat": 56.640, "alt_ft": 1500, "name_contains": "AALBORG", "kind": "CTR", "expected": null, "eaip_ref": null, "verified_by": null},
+    {"id": "G17", "description": "Over Karup, lavt", "lon": 9.125, "lat": 56.298, "alt_ft": 1500, "name_contains": "KARUP", "kind": "CTR", "expected": null, "eaip_ref": null, "verified_by": null},
+    {"id": "G18", "description": "Over Skrydstrup, lavt", "lon": 9.264, "lat": 55.226, "alt_ft": 1500, "name_contains": "SKRYDSTRUP", "kind": "CTR", "expected": null, "eaip_ref": null, "verified_by": null},
+    {"id": "G19", "description": "Over Kastrup, lavt", "lon": 12.656, "lat": 55.618, "alt_ft": 1500, "name_contains": "KASTRUP", "kind": "CTR", "expected": null, "eaip_ref": null, "verified_by": null},
+    {"id": "G20", "description": "Over Roskilde, lavt", "lon": 12.131, "lat": 55.586, "alt_ft": 1000, "name_contains": "ROSKILDE", "kind": "CTR", "expected": null, "eaip_ref": null, "verified_by": null}
+  ]
+}

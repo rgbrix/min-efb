@@ -3,3 +3,4 @@ dist
 public/data/*.geojson
 public/data/meta.json
 public/data/*.pmtiles
+public/data/golden.json

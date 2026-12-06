@@ -26,7 +26,7 @@ export default defineConfig({
       },
       workbox: {
         // App og luftfartsdata ligger offline fra første besøg. Grundkortet hentes med knappen "Offline-kort".
-        globPatterns: ["**/*.{js,css,html,png,svg,json,geojson,webmanifest}"],
+        globPatterns: ["**/*.{js,css,html,png,svg,json,geojson,webmanifest,wasm}"],
         globIgnores: ["**/basemap.pmtiles"],
         maximumFileSizeToCacheInBytes: 20 * 1024 * 1024,
         navigateFallback: "index.html",

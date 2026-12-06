@@ -128,6 +128,21 @@ def to_ft(lim: dict | None, side: str) -> float:
     return v  # AMSL
 
 
+UNIT = {0: "m", 1: "ft", 6: "FL"}
+REF = {0: "GND", 1: "MSL", 2: "STD"}
+
+
+def lim_struct(lim: dict | None) -> dict | None:
+    """Struktureret grænse til kernen (core/): value, unit (ft|m|FL), ref (GND|MSL|STD)."""
+    if not lim:
+        return None
+    unit = UNIT.get(lim.get("unit"), "ft")
+    ref = REF.get(lim.get("referenceDatum"), "MSL")
+    if unit == "FL":
+        ref = "STD"
+    return {"value": float(lim.get("value") or 0), "unit": unit, "ref": ref}
+
+
 def norm_airspace(a: dict, country: str, fetched: str) -> dict | None:
     t = a.get("type")
     if t in SKIP_TYPES or not a.get("geometry"):
@@ -145,6 +160,8 @@ def norm_airspace(a: dict, country: str, fetched: str) -> dict | None:
             "cls": ICAO_CLASS.get(a.get("icaoClass"), ""),
             "lower": limit_text(lo),
             "upper": limit_text(hi),
+            "lo": lim_struct(lo),
+            "hi": lim_struct(hi),
             "loFt": round(to_ft(lo, "lo")),
             "hiFt": round(to_ft(hi, "hi")),
             "flags": flags,
