@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="da">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Min EFB" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <title>Min EFB</title>
+  </head>
+  <body>
+    <div id="map"></div>
+
+    <header id="bar">
+      <div class="brand">Min EFB <span id="supp">supplement</span></div>
+      <label class="alt">
+        <span>Højde</span>
+        <input id="alt" type="range" min="0" max="9500" step="500" value="2000" />
+        <output id="altOut">2000 ft</output>
+      </label>
+      <label class="chk"><input id="allAlt" type="checkbox" /> alle højder</label>
+      <div class="btns">
+        <button id="btnLayers" title="Lag">Lag</button>
+        <button id="btnWake" title="Hold skærmen tændt">Skærm</button>
+        <button id="btnOffline" title="Hent grundkort til offline brug">Offline-kort</button>
+        <button id="btnAbout" title="Om">Om</button>
+      </div>
+    </header>
+
+    <div id="layers" class="panel" hidden>
+      <label><input type="checkbox" data-layer="airspace" checked /> Luftrum</label>
+      <label><input type="checkbox" data-layer="airport" checked /> Flyvepladser</label>
+      <label><input type="checkbox" data-layer="rpp" checked /> Meldepunkter (VRP)</label>
+      <hr />
+      <button data-goto="be">Gå til Belgien (EBZW)</button>
+      <button data-goto="dk">Gå til Danmark</button>
+    </div>
+
+    <div id="gps" hidden>
+      <div><b id="gsV">–</b><span>kt GS</span></div>
+      <div><b id="trkV">–</b><span>° TRK</span></div>
+      <div><b id="altV">–</b><span>ft GPS</span></div>
+    </div>
+
+    <footer id="status"><span id="dataAge">Indlæser data …</span></footer>
+
+    <dialog id="about">
+      <h2>Min EFB</h2>
+      <p><b>Kun til privat brug og kun som supplement.</b> SkyDemon eller det officielle kort er altid primært. Flyv aldrig ind i eller tæt på kontrolleret luftrum alene på baggrund af denne app.</p>
+      <p>Højdefilteret er konservativt: luftrum med grænser i AGL eller FL vises hellere for meget end for lidt. Tjek altid grænserne mod eAIP.</p>
+      <h3>Datakilder</h3>
+      <ul>
+        <li>Luftrum, flyvepladser og meldepunkter: <a href="https://www.openaip.net" target="_blank" rel="noopener">openAIP</a> (CC BY-NC 4.0)</li>
+        <li>Grundkort: © <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-bidragydere, <a href="https://protomaps.com" target="_blank" rel="noopener">Protomaps</a></li>
+      </ul>
+      <p id="metaInfo"></p>
+      <form method="dialog"><button>Luk</button></form>
+    </dialog>
+
+    <div id="gate" hidden>
+      <form id="gateForm">
+        <h2>Min EFB</h2>
+        <p>Privat app – kun til eget brug.</p>
+        <input id="gatePw" type="password" placeholder="Adgangskode" autocomplete="current-password" />
+        <button>Åbn</button>
+        <p id="gateErr" hidden>Forkert adgangskode</p>
+      </form>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

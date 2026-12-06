@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Henter luftrum, flyvepladser og meldepunkter for Belgien og Danmark fra openAIP
+og skriver normaliserede GeoJSON-filer til web/public/data/.
+
+Kører i GitHub Actions med secret OPENAIP_API_KEY. Kun standardbiblioteket.
+Fejler hårdt (exit 1), hvis data ser forkerte ud — en tom eller halv pakke må aldrig udgives.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+API = "https://api.core.openaip.net/api"
+EXPORT = "https://storage.openaip.net/openaip-system-exports"
+COUNTRIES = ["BE", "DK"]
+OUT = Path(__file__).resolve().parent.parent / "web" / "public" / "data"
+
+# Største terrænhøjde i dækningsområdet (Ardennerne ~2.277 ft) + margin.
+# Bruges kun til at gøre højdefilteret konservativt for AGL-grænser.
+MAX_TERRAIN_FT = 2400
+# Forskel mellem FL og højde over havet ved ekstremt tryk (±40 hPa ≈ ±1.100 ft).
+FL_MARGIN_FT = 1100
+
+AIRSPACE_TYPES = {
+    0: "Other", 1: "Restricted", 2: "Danger", 3: "Prohibited", 4: "CTR", 5: "TMZ",
+    6: "RMZ", 7: "TMA", 8: "TRA", 9: "TSA", 10: "FIR", 11: "UIR", 12: "ADIZ",
+    13: "ATZ", 14: "MATZ", 15: "Airway", 16: "MTR", 17: "Alert", 18: "Warning",
+    19: "Protected", 20: "HTZ", 21: "Gliding sector", 22: "TRP", 23: "TIZ",
+    24: "TIA", 25: "MTA", 26: "CTA", 27: "ACC sector", 28: "Sport/recreation",
+    29: "Low overflight restriction", 30: "MRT", 31: "TFR", 32: "VFR sector",
+    33: "FIS sector", 34: "LTA", 35: "UTA", 36: "MCTR",
+}
+ICAO_CLASS = {0: "A", 1: "B", 2: "C", 3: "D", 4: "E", 5: "F", 6: "G", 8: ""}
+# Typer der ikke vises (dækker hele landet eller er irrelevante for VFR i lav højde)
+SKIP_TYPES = {10, 11, 27, 15, 33}
+
+KEY = os.environ.get("OPENAIP_API_KEY", "").strip()
+
+
+def get_json(url: str, use_key: bool = True) -> dict | list:
+    headers = {"Accept": "application/json", "User-Agent": "min-efb/0.1 (personal use)"}
+    if use_key and KEY:
+        headers["x-openaip-api-key"] = KEY
+    req = urllib.request.Request(url, headers=headers)
+    last_err = None
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            last_err = e
+            if e.code in (401, 403, 404):
+                raise
+            time.sleep(2 ** attempt)
+        except urllib.error.URLError as e:
+            last_err = e
+            time.sleep(2 ** attempt)
+    raise RuntimeError(f"Kunne ikke hente {url.split('?')[0]}: {last_err}")
+
+
+def fetch_api(endpoint: str, country: str) -> list[dict]:
+    items: list[dict] = []
+    page = 1
+    while True:
+        q = urllib.parse.urlencode({"country": country, "page": page, "limit": 1000})
+        data = get_json(f"{API}/{endpoint}?{q}")
+        items += data.get("items", [])
+        if page >= int(data.get("totalPages", 1) or 1):
+            break
+        page += 1
+    return items
+
+
+def fetch_export(suffix: str, country: str) -> list[dict]:
+    """Reserve-vej: openAIP's daglige landeeksport (GeoJSON FeatureCollection)."""
+    data = get_json(f"{EXPORT}/{country.lower()}_{suffix}.geojson", use_key=False)
+    feats = data.get("features", []) if isinstance(data, dict) else []
+    out = []
+    for f in feats:
+        p = dict(f.get("properties") or {})
+        p["geometry"] = f.get("geometry")
+        out.append(p)
+    return out
+
+
+def fetch(endpoint: str, suffix: str, country: str) -> tuple[list[dict], str]:
+    if KEY:
+        try:
+            return fetch_api(endpoint, country), "api"
+        except Exception as e:  # noqa: BLE001
+            print(f"  ! API fejlede for {endpoint}/{country} ({e}); prøver landeeksport", file=sys.stderr)
+    return fetch_export(suffix, country), "export"
+
+
+def limit_text(lim: dict | None) -> str:
+    if not lim:
+        return "?"
+    v, unit, ref = lim.get("value"), lim.get("unit"), lim.get("referenceDatum")
+    if unit == 6 or ref == 2:
+        return f"FL{int(v):03d}" if v is not None else "FL?"
+    if ref == 0 and (v == 0 or v is None):
+        return "GND"
+    u = "ft" if unit in (1, None) else "m"
+    r = {0: "AGL", 1: "AMSL"}.get(ref, "")
+    return f"{int(v)} {u} {r}".strip()
+
+
+def to_ft(lim: dict | None, side: str) -> float:
+    """Konservativ højde i ft AMSL. side='lo' giver laveste mulige, 'hi' højeste mulige."""
+    if not lim:
+        return 0.0 if side == "lo" else 99999.0
+    v = float(lim.get("value") or 0)
+    unit, ref = lim.get("unit"), lim.get("referenceDatum")
+    if unit == 0 and ref != 2:  # meter
+        v = v * 3.28084
+    if unit == 6 or ref == 2:  # flight level
+        ft = v * 100
+        return ft - FL_MARGIN_FT if side == "lo" else ft + FL_MARGIN_FT
+    if ref == 0:  # AGL / GND
+        return v if side == "lo" else v + MAX_TERRAIN_FT
+    return v  # AMSL
+
+
+def norm_airspace(a: dict, country: str, fetched: str) -> dict | None:
+    t = a.get("type")
+    if t in SKIP_TYPES or not a.get("geometry"):
+        return None
+    lo, hi = a.get("lowerLimit"), a.get("upperLimit")
+    flags = [k for k in ("byNotam", "onDemand", "onRequest", "requestCompliance", "specialAgreement") if a.get(k)]
+    return {
+        "type": "Feature",
+        "geometry": a["geometry"],
+        "properties": {
+            "id": a.get("_id"),
+            "name": a.get("name", "?"),
+            "kind": AIRSPACE_TYPES.get(t, f"type {t}"),
+            "typeCode": t,
+            "cls": ICAO_CLASS.get(a.get("icaoClass"), ""),
+            "lower": limit_text(lo),
+            "upper": limit_text(hi),
+            "loFt": round(to_ft(lo, "lo")),
+            "hiFt": round(to_ft(hi, "hi")),
+            "flags": flags,
+            "country": country,
+            "source": "openAIP",
+            "license": "CC BY-NC 4.0",
+            "fetchedAt": fetched,
+        },
+    }
+
+
+def norm_point(p: dict, kind: str, country: str, fetched: str) -> dict | None:
+    g = p.get("geometry")
+    if not g:
+        return None
+    props = {"id": p.get("_id"), "name": p.get("name", "?"), "kind": kind, "country": country,
+             "source": "openAIP", "license": "CC BY-NC 4.0", "fetchedAt": fetched}
+    if kind == "airport":
+        el = p.get("elevation") or {}
+        props["icao"] = p.get("icaoCode") or ""
+        props["elevFt"] = round(float(el.get("value") or 0) * (3.28084 if el.get("unit") == 0 else 1))
+        props["freqs"] = [
+            {"name": f.get("name") or "", "value": f.get("value"), "primary": bool(f.get("primary"))}
+            for f in (p.get("frequencies") or []) if f.get("value")
+        ]
+        props["typeCode"] = p.get("type")
+    if kind == "reporting-point":
+        props["compulsory"] = bool(p.get("compulsory"))
+    return {"type": "Feature", "geometry": g, "properties": props}
+
+
+def check_geom(f: dict) -> bool:
+    g = f["geometry"]
+    if g.get("type") == "Polygon":
+        rings = g.get("coordinates") or []
+    elif g.get("type") == "MultiPolygon":
+        rings = [r for poly in g.get("coordinates") or [] for r in poly]
+    else:
+        return False
+    for r in rings:
+        if len(r) < 4:
+            return False
+        if r[0] != r[-1]:
+            r.append(r[0])  # luk ringen
+    return True
+
+
+def main() -> int:
+    OUT.mkdir(parents=True, exist_ok=True)
+    fetched = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
+    asp, apt, rpp = [], [], []
+    sources = {}
+    for c in COUNTRIES:
+        a, s1 = fetch("airspaces", "asp", c)
+        b, s2 = fetch("airports", "apt", c)
+        r, s3 = fetch("reporting-points", "rpp", c)
+        sources[c] = {"airspaces": s1, "airports": s2, "reportingPoints": s3}
+        na = [x for x in (norm_airspace(i, c, fetched) for i in a) if x and check_geom(x)]
+        nb = [x for x in (norm_point(i, "airport", c, fetched) for i in b) if x]
+        nr = [x for x in (norm_point(i, "reporting-point", c, fetched) for i in r) if x]
+        print(f"{c}: {len(na)} luftrum, {len(nb)} flyvepladser, {len(nr)} meldepunkter ({sources[c]})")
+        # Sanity: et land med under 15 luftrum eller 10 flyvepladser er en fejl, ikke data.
+        if len(na) < 15 or len(nb) < 10:
+            print(f"FEJL: for få objekter for {c} — udgiver ikke.", file=sys.stderr)
+            return 1
+        asp += na
+        apt += nb
+        rpp += nr
+
+    for name, feats in (("airspaces", asp), ("airports", apt), ("reporting_points", rpp)):
+        (OUT / f"{name}.geojson").write_text(
+            json.dumps({"type": "FeatureCollection", "features": feats}, separators=(",", ":")),
+            encoding="utf-8")
+
+    meta = {
+        "fetchedAt": fetched,
+        "countries": COUNTRIES,
+        "counts": {"airspaces": len(asp), "airports": len(apt), "reportingPoints": len(rpp)},
+        "sources": sources,
+        "attribution": "Luftfartsdata: openAIP (CC BY-NC 4.0). Kun til privat, ikke-kommerciel brug.",
+    }
+    (OUT / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps(meta, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

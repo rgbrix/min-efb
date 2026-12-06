@@ -1,0 +1,79 @@
+[hidden] { display: none !important; }
+:root {
+  --ink: #16201b;
+  --bar: rgba(15, 21, 18, 0.92);
+  --bar-ink: #e5ece5;
+  --accent: #4f9cf0;
+  --bad: #b42318;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0f1512; }
+#map { position: absolute; inset: 0; }
+
+#bar {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 5;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+  padding: calc(env(safe-area-inset-top) + 8px) 12px 8px; background: var(--bar); color: var(--bar-ink);
+}
+.brand { font-weight: 700; font-size: 16px; white-space: nowrap; }
+#supp { font-weight: 600; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: #f2b84b; border: 1px solid #f2b84b; padding: 1px 5px; border-radius: 4px; margin-left: 6px; vertical-align: 2px; }
+.alt { display: flex; align-items: center; gap: 8px; flex: 1 1 260px; min-width: 220px; }
+.alt span { font-size: 13px; }
+.alt input { flex: 1; accent-color: var(--accent); height: 28px; }
+.alt output { font-variant-numeric: tabular-nums; min-width: 64px; font-weight: 600; }
+.chk { font-size: 13px; display: flex; align-items: center; gap: 4px; }
+.btns { display: flex; gap: 6px; }
+button {
+  font: inherit; font-size: 14px; min-height: 40px; padding: 0 12px; border-radius: 8px;
+  border: 1px solid #44544a; background: #1e2822; color: var(--bar-ink); cursor: pointer;
+}
+button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: .6; }
+
+.panel {
+  position: absolute; z-index: 6; right: 12px; top: calc(env(safe-area-inset-top) + 64px);
+  background: #fff; color: var(--ink); border-radius: 10px; padding: 12px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.25);
+  display: flex; flex-direction: column; gap: 8px; min-width: 220px;
+}
+.panel label { font-size: 15px; display: flex; gap: 8px; align-items: center; }
+.panel button { background: #f0f3f0; color: var(--ink); border-color: #cbd4c8; }
+.panel hr { border: 0; border-top: 1px solid #dde3d9; margin: 4px 0; width: 100%; }
+
+#gps {
+  position: absolute; z-index: 5; left: 12px; bottom: 44px; display: flex; gap: 6px;
+}
+#gps div { background: var(--bar); color: var(--bar-ink); border-radius: 8px; padding: 6px 10px; text-align: center; min-width: 72px; }
+#gps b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+#gps span { font-size: 11px; opacity: .8; }
+
+#status {
+  position: absolute; z-index: 5; left: 0; right: 0; bottom: 0;
+  padding: 6px 12px calc(env(safe-area-inset-bottom) + 6px); font-size: 12px; background: var(--bar); color: var(--bar-ink);
+}
+#status.bad { background: var(--bad); color: #fff; font-weight: 600; }
+
+.maplibregl-ctrl-bottom-right { bottom: 34px; }
+.maplibregl-ctrl-bottom-left { bottom: 34px; }
+.maplibregl-popup-content { font-size: 13px; line-height: 1.35; max-height: 55vh; overflow: auto; }
+.maplibregl-popup-content .hd { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #6b6b6b; margin: 6px 0 2px; }
+.maplibregl-popup-content .as { padding: 5px 0; border-top: 1px solid #eee; }
+.maplibregl-popup-content .lim { font-variant-numeric: tabular-nums; font-weight: 600; }
+.maplibregl-popup-content .flag { color: #b42318; }
+.maplibregl-popup-content ul { margin: 4px 0 0; padding-left: 16px; }
+
+dialog { max-width: 520px; border: 0; border-radius: 12px; padding: 18px 20px; color: var(--ink); }
+dialog h2 { margin-top: 0; }
+dialog button { background: #f0f3f0; color: var(--ink); border-color: #cbd4c8; }
+#metaInfo { font-size: 11px; color: #6b6b6b; word-break: break-all; }
+
+#gate { position: fixed; inset: 0; z-index: 50; background: #0f1512; display: grid; place-items: center; }
+#gate form { background: #fff; padding: 24px; border-radius: 12px; display: flex; flex-direction: column; gap: 10px; min-width: 280px; }
+#gate input { font-size: 17px; padding: 10px; border-radius: 8px; border: 1px solid #cbd4c8; }
+#gate button { background: var(--accent); color: #fff; border: 0; }
+#gateErr { color: var(--bad); margin: 0; }
+
+@media (max-width: 640px) {
+  .brand #supp { display: none; }
+  .btns button { padding: 0 9px; font-size: 13px; }
+}
